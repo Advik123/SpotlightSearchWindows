@@ -122,8 +122,10 @@ function matchingActions(query) {
   if (!q) return [];
   const pool = [...explorerActions(), ...settingsActions()];
   return pool.filter((item) => {
-    const hay = `${item.title} ${item.subtitle}`.toLowerCase();
-    return hay.includes(q) || item.title.toLowerCase().startsWith(q);
+    const title = item.title.toLowerCase();
+    if (title.startsWith(q)) return true;
+    const words = `${item.title} ${item.subtitle}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    return words.some((word) => word.startsWith(q));
   });
 }
 

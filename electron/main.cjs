@@ -18,7 +18,12 @@ const path = require("path");
 const { Indexer } = require("./indexer.cjs");
 const { search } = require("./search.cjs");
 const { runAction } = require("./actions.cjs");
+const { loadEnv } = require("./env.cjs");
+const nemotron = require("./nemotron.cjs");
+const { withIcons } = require("./icons.cjs");
 const { spawn } = require("child_process");
+
+loadEnv();
 
 const BAR_WIDTH = 680;
 const PAD = 36;
@@ -29,8 +34,9 @@ let win = null;
 let tray = null;
 let expanded = false;
 let ignoreBlurUntil = 0;
+let suggestAbort = null;
+let suggestSeq = 0;
 const indexer = new Indexer();
-const iconCache = new Map();
 
 function recentsPath() {
   return path.join(app.getPath("userData"), "recents.json");
@@ -94,43 +100,6 @@ async function capturePrimary() {
       scale,
     },
   };
-}
-
-async function iconFor(item) {
-  const key = item.path || item.appId || item.id;
-  if (!key) return null;
-  if (iconCache.has(key)) return iconCache.get(key);
-
-  const candidates = [];
-  if (item.path && !item.path.startsWith("ms-")) candidates.push(item.path);
-  if (item.appId) candidates.push(`shell:AppsFolder\\${item.appId}`);
-
-  for (const candidate of candidates) {
-    try {
-      const image = await app.getFileIcon(candidate, { size: "large" });
-      if (image && !image.isEmpty()) {
-        const url = image.toDataURL();
-        iconCache.set(key, url);
-        return url;
-      }
-    } catch {
-      // try next candidate
-    }
-  }
-  iconCache.set(key, null);
-  return null;
-}
-
-async function withIcons(results) {
-  return Promise.all(
-    results.map(async (item) => ({
-      ...item,
-      icon: item.kind === "calc" || item.kind === "conversion" ? null : await iconFor(item),
-      actions: item.actions
-        ? await Promise.all(item.actions.map(async (action) => ({ ...action, icon: await iconFor(item) })))
-        : undefined,
-    }))
-  );
 }
 
 function createWindow() {
@@ -291,6 +260,45 @@ function registerIpc() {
 
   ipcMain.handle("spotlight:copy", async (_event, text) => {
     clipboard.writeText(String(text || ""));
+  });
+
+  ipcMain.handle("spotlight:suggest", async (_event, query, context = {}) => {
+    const requestId = ++suggestSeq;
+    if (suggestAbort) suggestAbort.abort();
+    suggestAbort = new AbortController();
+    const current = suggestAbort;
+
+    if (!nemotron.isConfigured()) {
+      return { ok: false, skipped: true, requestId, reason: "missing-key" };
+    }
+
+    try {
+      if (!indexer.ready) await indexer.refresh();
+      const result = await nemotron.suggest(
+        query,
+        {
+          ...context,
+          apps: indexer.apps.map((app) => ({
+            id: app.id,
+            kind: "app",
+            title: app.title,
+            subtitle: app.subtitle,
+            path: app.path,
+            appId: app.appId,
+            launch: app.launch,
+          })),
+        },
+        current.signal
+      );
+      if (requestId !== suggestSeq) return { ok: false, stale: true, requestId };
+      if (result.ok && result.suggestions?.length) {
+        result.suggestions = await withIcons(result.suggestions);
+      }
+      return { ...result, requestId, query: String(query || "") };
+    } catch (error) {
+      if (error?.name === "AbortError") return { ok: false, stale: true, requestId };
+      return { ok: false, requestId, error: error?.message || "Suggestion failed" };
+    }
   });
 }
 

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 
+function ghostFitsTop(query, ghost, top) {
+  if (!top || !ghost || !query) return false;
+  const full = `${query}${ghost}`.toLowerCase();
+  const title = String(top.title || "").toLowerCase();
+  if (title === full || title.startsWith(full)) return true;
+  return title.split(/[^a-z0-9]+/).some((word) => word === full || word.startsWith(full));
+}
+
 const CATEGORIES = [
   { id: "all", label: "All" },
   { id: "apps", label: "Apps" },
@@ -14,7 +22,7 @@ function KindIcon({ item }) {
     return <img className="result-icon" src={item.icon} alt="" draggable={false} />;
   }
   const label =
-    item.kind === "calc" ? "=" : item.kind === "conversion" ? "↔" : item.kind === "folder" ? "📁" : item.kind === "action" ? "✦" : "⌘";
+    item.kind === "calc" ? "=" : item.kind === "conversion" ? "↔" : item.kind === "folder" ? "📁" : item.kind === "action" ? "✦" : item.kind === "ai" ? "✧" : "⌘";
   return <div className={`result-fallback kind-${item.kind}`}>{label}</div>;
 }
 
@@ -25,6 +33,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [ghost, setGhost] = useState("");
   const [results, setResults] = useState([]);
+  const [aiSuggestions, setAiSuggestions] = useState([]);
   const [selected, setSelected] = useState(0);
   const [category, setCategory] = useState("all");
   const [mode, setMode] = useState("suggestions");
@@ -33,9 +42,18 @@ export default function App() {
   const [actionHost, setActionHost] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [status, setStatus] = useState("");
+  const [aiPending, setAiPending] = useState(false);
+  const queryRef = useRef("");
+  const resultsRef = useRef([]);
 
   const expanded = visible && (query.length > 0 || Boolean(pendingAction) || Boolean(actionHost));
-  const selectedItem = results[selected] || null;
+  const visibleResults = useMemo(() => {
+    if (!aiSuggestions.length) return results;
+    const seen = new Set(results.map((item) => item.title.toLowerCase()));
+    const extra = aiSuggestions.filter((item) => !seen.has(item.title.toLowerCase()));
+    return [...results, ...extra].slice(0, 12);
+  }, [results, aiSuggestions]);
+  const selectedItem = visibleResults[selected] || null;
 
   const glassStyle = useMemo(() => {
     if (!shot || !metrics?.display || !metrics?.window) return undefined;
@@ -50,10 +68,34 @@ export default function App() {
   const runSearch = useCallback(async (nextQuery, nextCategory) => {
     if (!window.spotlight) return;
     const payload = await window.spotlight.search(nextQuery, nextCategory);
+    if (queryRef.current !== nextQuery) return;
     setResults(payload.results || []);
     setGhost(payload.ghost || "");
     setMode(payload.mode || "results");
     setSelected(0);
+  }, []);
+
+  const runSuggest = useCallback(async (nextQuery, localResults) => {
+    if (!window.spotlight?.suggest || !nextQuery || nextQuery.trim().length < 2) {
+      setAiPending(false);
+      return;
+    }
+    setAiPending(true);
+    try {
+      const payload = await window.spotlight.suggest(nextQuery, {
+        results: (localResults || []).slice(0, 8).map((item) => ({
+          kind: item.kind,
+          title: item.title,
+        })),
+      });
+      if (queryRef.current !== nextQuery || payload?.stale) return;
+      if (!payload?.ok) return;
+      const top = (localResults || [])[0];
+      if (payload.ghost && ghostFitsTop(nextQuery, payload.ghost, top)) setGhost(payload.ghost);
+      setAiSuggestions(payload.suggestions || []);
+    } finally {
+      if (queryRef.current === nextQuery) setAiPending(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -70,6 +112,7 @@ export default function App() {
       setActionHost(null);
       setPendingAction(null);
       setStatus("");
+      setAiSuggestions([]);
       setShot(payload.screenshot);
       setMetrics({ display: payload.display, window: payload.window });
       runSearch("", "all");
@@ -89,10 +132,28 @@ export default function App() {
   }, [runSearch]);
 
   useEffect(() => {
+    queryRef.current = query;
+    setAiSuggestions([]);
+  }, [query]);
+
+  useEffect(() => {
+    resultsRef.current = results;
+  }, [results]);
+
+  useEffect(() => {
     if (!visible) return;
     const handle = setTimeout(() => runSearch(query, category), query ? 40 : 0);
     return () => clearTimeout(handle);
   }, [query, category, visible, runSearch]);
+
+  useEffect(() => {
+    if (!visible || pendingAction || actionHost) {
+      setAiPending(false);
+      return undefined;
+    }
+    const handle = setTimeout(() => runSuggest(query, resultsRef.current), 320);
+    return () => clearTimeout(handle);
+  }, [query, visible, pendingAction, actionHost, runSuggest]);
 
   useEffect(() => {
     if (!window.spotlight || !visible) return;
@@ -141,7 +202,7 @@ export default function App() {
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setSelected((i) => Math.min(results.length - 1, i + 1));
+      setSelected((i) => Math.min(visibleResults.length - 1, i + 1));
       return;
     }
     if (event.key === "ArrowUp") {
@@ -158,6 +219,7 @@ export default function App() {
       if (selectedItem?.actions?.length) {
         setActionHost(selectedItem);
         setResults(selectedItem.actions);
+        setAiSuggestions([]);
         setSelected(0);
         setGhost("");
       }
@@ -167,6 +229,7 @@ export default function App() {
       event.preventDefault();
       setActionHost(selectedItem);
       setResults(selectedItem.actions);
+      setAiSuggestions([]);
       setSelected(0);
       setGhost("");
       return;
@@ -244,14 +307,16 @@ export default function App() {
                       ? `${actionHost.title} Actions`
                       : mode === "suggestions"
                         ? "Suggestions"
-                        : "Top Hits"}
+                        : aiPending
+                          ? "Top Hits · thinking"
+                          : "Top Hits"}
                 </div>
 
                 <div className="results">
-                  {results.length === 0 ? (
+                  {visibleResults.length === 0 ? (
                     <div className="empty">{query ? "No matches" : "Start typing to search"}</div>
                   ) : (
-                    results.map((item, index) => (
+                    visibleResults.map((item, index) => (
                       <button
                         key={item.id}
                         className={`result ${index === selected ? "is-selected" : ""}`}
@@ -266,6 +331,7 @@ export default function App() {
                         </div>
                         {item.actions?.length ? <div className="result-hint">Tab</div> : null}
                         {item.kind === "calc" || item.kind === "conversion" ? <div className="result-hint">Copy</div> : null}
+                        {item.kind === "ai" ? <div className="result-hint">Suggest</div> : null}
                       </button>
                     ))
                   )}

@@ -17,7 +17,66 @@ const SKIP_DIRS = new Set([
   "program files (x86)",
   ".cursor",
   ".grok",
+  "cache",
+  "webcache",
+  "tagame",
+  "browser-profile",
+  ".browser-profile",
+  "gpucache",
+  "code cache",
+  "service worker",
+  "indexeddb",
+  "local storage",
+  "session storage",
+  "crashpad",
 ]);
+
+const SKIP_FILE_NAMES = new Set([
+  "lock",
+  "log",
+  "log.old",
+  "current",
+  "desktop.ini",
+  "thumbs.db",
+  "ehthumbs.db",
+]);
+
+const SKIP_FILE_EXTS = new Set([
+  ".log",
+  ".db",
+  ".lock",
+  ".tmp",
+  ".temp",
+  ".bak",
+  ".sys",
+  ".dll",
+  ".pdb",
+  ".pak",
+  ".db-journal",
+  ".db-wal",
+  ".sqlite",
+  ".sqlite3",
+]);
+
+function isAppProfileDir(dir) {
+  const markers = ["Local State", "Last Version", "chrome_debug.log", "DevToolsActivePort"];
+  return markers.some((marker) => exists(path.join(dir, marker)));
+}
+
+function shouldSkipDir(name, fullPath) {
+  const lower = name.toLowerCase();
+  if (lower.startsWith(".") || SKIP_DIRS.has(lower)) return true;
+  if (lower.includes("cache") || lower.endsWith("_db")) return true;
+  return Boolean(fullPath && isAppProfileDir(fullPath));
+}
+
+function shouldSkipFile(name) {
+  const lower = name.toLowerCase();
+  if (lower.startsWith(".")) return true;
+  if (SKIP_FILE_NAMES.has(lower)) return true;
+  if (SKIP_FILE_EXTS.has(path.extname(lower))) return true;
+  return lower.endsWith(".db-journal") || lower.endsWith(".db-wal");
+}
 
 function exists(p) {
   try {
@@ -44,7 +103,7 @@ function walkFiles(root, { maxDepth = 4, foldersOnly = false, limit = 4000 } = {
       if (out.length >= limit) break;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name.toLowerCase())) continue;
+        if (shouldSkipDir(entry.name, full)) continue;
         out.push({
           id: `folder:${full}`,
           kind: "folder",
@@ -54,6 +113,7 @@ function walkFiles(root, { maxDepth = 4, foldersOnly = false, limit = 4000 } = {
         });
         if (depth < maxDepth) stack.push({ dir: full, depth: depth + 1 });
       } else if (!foldersOnly && entry.isFile()) {
+        if (shouldSkipFile(entry.name)) continue;
         out.push({
           id: `file:${full}`,
           kind: "file",

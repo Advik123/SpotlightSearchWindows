@@ -21,28 +21,86 @@ function scoreText(query, title) {
   const words = t.split(/[^a-z0-9]+/).filter(Boolean);
   if (words.some((w) => w.startsWith(q))) return 86;
   if (t.includes(q)) return 70;
-  let qi = 0;
-  for (let i = 0; i < t.length && qi < q.length; i += 1) {
-    if (t[i] === q[qi]) qi += 1;
-  }
-  if (qi === q.length && q.length >= 2) return 42;
   return 0;
+}
+
+const POPULAR_APPS = [
+  [/^google chrome$/, 48],
+  [/^orcaslicer$/, 40],
+  [/^microsoft edge$/, 34],
+  [/^file explorer$/, 32],
+  [/^settings$/, 28],
+  [/^cursor$/, 22],
+  [/^calculator$/, 20],
+  [/^notepad$/, 18],
+  [/^camera$/, 8],
+  [/^clock$/, 6],
+  [/^control panel$/, 8],
+  [/^command prompt$/, 10],
+  [/^character map$/, 2],
+];
+
+function popularityBoost(item) {
+  if (!item || item.kind !== "app") return 0;
+  const title = normalize(item.title);
+  for (const [pattern, boost] of POPULAR_APPS) {
+    if (pattern.test(title)) return boost;
+  }
+  return 0;
+}
+
+function matchClass(query, title) {
+  const q = normalize(query);
+  const t = normalize(title);
+  if (!q || !t) return 0;
+  if (t === q) return 4;
+  if (t.startsWith(q)) return 3;
+  const words = t.split(/[^a-z0-9]+/).filter(Boolean);
+  if (words.some((word) => word.startsWith(q))) return 3;
+  if (t.includes(q)) return 1;
+  return 0;
+}
+
+function compareResults(query, a, b) {
+  const aSpecial = a.kind === "calc" || a.kind === "conversion";
+  const bSpecial = b.kind === "calc" || b.kind === "conversion";
+  if (aSpecial !== bSpecial) return aSpecial ? -1 : 1;
+  if (!aSpecial) {
+    const classDelta = matchClass(query, b.title) - matchClass(query, a.title);
+    if (classDelta) return classDelta;
+  }
+  return b.score - a.score || a.title.localeCompare(b.title);
+}
+
+function completionSuffix(query, title) {
+  const q = String(query || "");
+  const full = String(title || "");
+  if (!q || !full) return "";
+  if (full.toLowerCase().startsWith(q.toLowerCase()) && full.length > q.length) {
+    return full.slice(q.length);
+  }
+  const words = full.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const match = words.find((word) => word.toLowerCase().startsWith(q.toLowerCase()) && word.length > q.length);
+  return match ? match.slice(q.length) : "";
 }
 
 function rank(query, items, recents, kindBoost = 0) {
   const recentBoost = new Map(recents.map((id, i) => [id, 18 - i]));
   return items
     .map((item) => {
-      const base = Math.max(scoreText(query, item.title), scoreText(query, item.subtitle) * 0.45);
+      const subtitleScore = /^application$/i.test(String(item.subtitle || ""))
+        ? 0
+        : scoreText(query, item.subtitle) * 0.45;
+      const base = Math.max(scoreText(query, item.title), subtitleScore);
       if (!base) return null;
       return {
         ...item,
-        score: base + kindBoost + (recentBoost.get(item.id) || 0),
+        score: base + kindBoost + popularityBoost(item) + (recentBoost.get(item.id) || 0),
         actions: item.kind === "app" ? actionsForApp(item) : undefined,
       };
     })
     .filter(Boolean)
-    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+    .sort((a, b) => compareResults(query, a, b));
 }
 
 function suggestions(indexer, recents) {
@@ -77,18 +135,9 @@ function suggestions(indexer, recents) {
 }
 
 function ghostFor(query, results) {
-  if (!query) return "";
-  const q = query.toLowerCase();
-  const ranked = [...results].sort((a, b) => {
-    const aStarts = a.title.toLowerCase().startsWith(q) ? 1 : 0;
-    const bStarts = b.title.toLowerCase().startsWith(q) ? 1 : 0;
-    if (aStarts !== bStarts) return bStarts - aStarts;
-    if (a.kind === "app" && b.kind !== "app") return -1;
-    if (b.kind === "app" && a.kind !== "app") return 1;
-    return b.score - a.score;
-  });
-  const top = ranked.find((item) => item.title.toLowerCase().startsWith(q) && item.title.length > query.length);
-  return top ? top.title.slice(query.length) : "";
+  if (!query || !results.length) return "";
+  const top = results.find((item) => item.kind !== "calc" && item.kind !== "conversion") || results[0];
+  return completionSuffix(query, top.title);
 }
 
 function search(query, indexer, recents, category = "all") {
@@ -121,11 +170,17 @@ function search(query, indexer, recents, category = "all") {
     recents,
     0
   );
-  const actions = matchingActions(q).map((item) => ({ ...item, score: item.score + scoreText(q, item.title) }));
+  const actions = matchingActions(q).map((item) => {
+    const titleScore = scoreText(q, item.title);
+    return {
+      ...item,
+      score: titleScore ? titleScore + 40 : scoreText(q, item.subtitle) * 0.35,
+    };
+  });
   if (/file explorer|explorer/.test(q.toLowerCase())) {
     for (const item of explorerActions()) {
       if (!actions.some((action) => action.id === item.id)) {
-        actions.push({ ...item, score: item.score + 20 });
+        actions.push({ ...item, score: scoreText(q, item.title) + 24 });
       }
     }
   }
@@ -144,7 +199,7 @@ function search(query, indexer, recents, category = "all") {
 
   const deduped = [];
   const seen = new Set();
-  for (const item of filtered.sort((a, b) => b.score - a.score)) {
+  for (const item of filtered.sort((a, b) => compareResults(q, a, b))) {
     const key = `${item.kind}:${item.title.toLowerCase()}:${item.path || item.appId || item.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -160,4 +215,4 @@ function search(query, indexer, recents, category = "all") {
   };
 }
 
-module.exports = { search, suggestions, scoreText };
+module.exports = { search, suggestions, scoreText, completionSuffix };

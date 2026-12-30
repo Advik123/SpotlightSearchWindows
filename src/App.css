@@ -222,6 +222,11 @@
   font-weight: 650;
 }
 
+.kind-ai {
+  background: rgba(88, 86, 214, 0.16);
+  color: #3d3aa8;
+}
+
 .result-copy {
   min-width: 0;
   flex: 1;
