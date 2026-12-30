@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light;
+  --glass-text: rgba(22, 22, 26, 0.92);
+  --glass-muted: rgba(60, 60, 67, 0.62);
+  --glass-faint: rgba(60, 60, 67, 0.55);
+  --select: rgba(255, 255, 255, 0.46);
+  --hairline: rgba(255, 255, 255, 0.55);
+  --shadow: 0 24px 80px rgba(8, 12, 28, 0.28), 0 2px 10px rgba(8, 12, 28, 0.12);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+button,
+input {
+  font: inherit;
+}

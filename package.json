@@ -1,0 +1,25 @@
+{
+  "name": "spotlight",
+  "version": "1.0.0",
+  "description": "macOS-style Spotlight search for Windows",
+  "main": "electron/main.cjs",
+  "author": "sinha",
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "electron": "^45.8.3",
+    "vite": "^8.4.6",
+    "wait-on": "^9.5.1"
+  }
+}
