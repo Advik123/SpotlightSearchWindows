@@ -1,5 +1,7 @@
 "use strict";
 
+const { groupDigits } = require("./numfmt.cjs");
+
 const FUNCTIONS = {
   sqrt: Math.sqrt,
   abs: Math.abs,
@@ -28,7 +30,7 @@ function looksLikeMath(query) {
   if (/[a-zA-Z]/.test(q) && !/(sqrt|abs|round|floor|ceil|sin|cos|tan|asin|acos|atan|log|ln|exp|pi|of)\b/i.test(q)) {
     return false;
   }
-  return /[\dπ]|pi\b/i.test(q) && /[+\-*/%^()]|sqrt|sin|cos|tan|log|ln|abs|round|of\b/i.test(q);
+  return /[\dπ]|pi\b/i.test(q) && /[+\-*/%^()×÷]|sqrt|sin|cos|tan|log|ln|abs|round|of\b/i.test(q);
 }
 
 function preprocess(input) {
@@ -39,15 +41,19 @@ function preprocess(input) {
     .replace(/÷/g, "/")
     .replace(/π/g, "pi")
     .replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*/gi, "($1/100)*")
-    .replace(/(\d+(?:\.\d+)?)\s*%/g, "($1/100)");
+    .replace(/(\d+(?:\.\d+)?)\s*%(?=\s*(?:$|[)+\-*/^]))/g, "($1/100)");
 }
 
 function tokenize(input) {
   const tokens = [];
-  const src = input.replace(/\s+/g, "");
+  const src = input;
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
     if (/[0-9.]/.test(ch)) {
       let j = i + 1;
       while (j < src.length && /[0-9.]/.test(src[j])) j += 1;
@@ -98,10 +104,10 @@ function parse(tokens) {
   }
 
   function parseTerm() {
-    let left = parsePower();
+    let left = parseUnary();
     while (peek() && (peek().value === "*" || peek().value === "/" || peek().value === "%")) {
       const op = eat().value;
-      const right = parsePower();
+      const right = parseUnary();
       if (op === "*") left *= right;
       else if (op === "/") left /= right;
       else left %= right;
@@ -110,11 +116,10 @@ function parse(tokens) {
   }
 
   function parsePower() {
-    let left = parseUnary();
+    const left = parsePrimary();
     if (peek() && peek().value === "^") {
       eat();
-      const right = parsePower();
-      left = left ** right;
+      return left ** parseUnary();
     }
     return left;
   }
@@ -128,7 +133,7 @@ function parse(tokens) {
       eat();
       return -parseUnary();
     }
-    return parsePrimary();
+    return parsePower();
   }
 
   function parsePrimary() {
@@ -164,10 +169,9 @@ function parse(tokens) {
 
 function formatNumber(value) {
   if (!Number.isFinite(value)) return null;
-  const rounded = Math.abs(value) >= 1e12 || (Math.abs(value) > 0 && Math.abs(value) < 1e-9)
-    ? value.toExponential(8)
-    : Number(value.toPrecision(12));
-  return String(rounded);
+  const abs = Math.abs(value);
+  if (abs !== 0 && (abs >= 1e21 || abs < 1e-9)) return value.toExponential(8);
+  return String(Number(value.toPrecision(12)));
 }
 
 function tryCalculate(query) {
@@ -179,7 +183,7 @@ function tryCalculate(query) {
     return {
       id: `calc:${query}`,
       kind: "calc",
-      title: formatted,
+      title: groupDigits(formatted),
       subtitle: query.trim(),
       copyText: formatted,
       score: 1000,
