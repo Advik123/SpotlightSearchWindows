@@ -86,7 +86,9 @@ function exists(p) {
   }
 }
 
-function walkFiles(root, { maxDepth = 4, foldersOnly = false, limit = 4000 } = {}) {
+// Walks are async on purpose: each readdir yields to the event loop, so a
+// re-index never blocks the main thread (and the hotkey) for seconds.
+async function walkFiles(root, { maxDepth = 4, foldersOnly = false, limit = 4000 } = {}) {
   const out = [];
   if (!exists(root)) return out;
 
@@ -95,7 +97,7 @@ function walkFiles(root, { maxDepth = 4, foldersOnly = false, limit = 4000 } = {
     const { dir, depth } = stack.pop();
     let entries;
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -127,14 +129,14 @@ function walkFiles(root, { maxDepth = 4, foldersOnly = false, limit = 4000 } = {
   return out;
 }
 
-function walkStartMenu(root, out) {
+async function walkStartMenu(root, out) {
   if (!exists(root)) return;
   const stack = [root];
   while (stack.length) {
     const dir = stack.pop();
     let entries;
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -266,10 +268,10 @@ class Indexer {
 
   async #rebuild() {
     const startMenuApps = [];
-    walkStartMenu(path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs"), startMenuApps);
-    walkStartMenu(path.join(process.env.PROGRAMDATA || "", "Microsoft", "Windows", "Start Menu", "Programs"), startMenuApps);
-    walkStartMenu(path.join(os.homedir(), "OneDrive", "Desktop"), startMenuApps);
-    walkStartMenu(path.join(os.homedir(), "Desktop"), startMenuApps);
+    await walkStartMenu(path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs"), startMenuApps);
+    await walkStartMenu(path.join(process.env.PROGRAMDATA || "", "Microsoft", "Windows", "Start Menu", "Programs"), startMenuApps);
+    await walkStartMenu(path.join(os.homedir(), "OneDrive", "Desktop"), startMenuApps);
+    await walkStartMenu(path.join(os.homedir(), "Desktop"), startMenuApps);
 
     const uwp = await getStartApps();
     const byName = new Map();
@@ -281,7 +283,7 @@ class Indexer {
 
     const entries = [];
     for (const root of userRoots()) {
-      entries.push(...walkFiles(root, { maxDepth: 5, limit: 3500 }));
+      entries.push(...(await walkFiles(root, { maxDepth: 5, limit: 3500 })));
     }
     const seen = new Set();
     this.entries = entries.filter((item) => {

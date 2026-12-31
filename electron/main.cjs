@@ -76,30 +76,56 @@ function layout() {
   return { x, y, width, height, display };
 }
 
-async function capturePrimary() {
+// The glass effect blurs the desktop by 46px, so a small JPEG looks identical to
+// a full-resolution PNG but costs a fraction of the time to encode and transfer.
+const GLASS_SHOT_WIDTH = 960;
+
+// Latest desktop capture used as the glass background. It is taken while
+// Spotlight is hidden (after each hide), so opening never waits on a screen grab.
+let glassShot = null;
+let glassShotBusy = null;
+let lastShowAt = 0;
+
+function primaryDisplayInfo() {
   const display = screen.getPrimaryDisplay();
-  const scale = display.scaleFactor || 1;
+  return {
+    x: display.bounds.x,
+    y: display.bounds.y,
+    width: display.size.width,
+    height: display.size.height,
+    scale: display.scaleFactor || 1,
+  };
+}
+
+async function captureGlassShot() {
+  const display = screen.getPrimaryDisplay();
+  const height = Math.round((GLASS_SHOT_WIDTH * display.size.height) / display.size.width);
   const sources = await desktopCapturer.getSources({
     types: ["screen"],
-    thumbnailSize: {
-      width: Math.round(display.size.width * scale),
-      height: Math.round(display.size.height * scale),
-    },
+    thumbnailSize: { width: GLASS_SHOT_WIDTH, height },
   });
   const match =
     sources.find((source) => String(source.display_id) === String(display.id)) ||
     sources[0];
-  if (!match) return null;
-  return {
-    dataUrl: match.thumbnail.toDataURL(),
-    display: {
-      x: display.bounds.x,
-      y: display.bounds.y,
-      width: display.size.width,
-      height: display.size.height,
-      scale,
-    },
-  };
+  if (!match || match.thumbnail.isEmpty()) return null;
+  return `data:image/jpeg;base64,${match.thumbnail.toJPEG(80).toString("base64")}`;
+}
+
+function refreshGlassShot() {
+  if (glassShotBusy) return glassShotBusy;
+  const startedAt = Date.now();
+  glassShotBusy = captureGlassShot()
+    .then((dataUrl) => {
+      // Discard a capture that overlapped with Spotlight being opened, so the
+      // window never ends up blurred into its own background.
+      const overlapped = lastShowAt >= startedAt || (win && win.isVisible());
+      if (dataUrl && !overlapped) glassShot = dataUrl;
+    })
+    .catch(() => {})
+    .finally(() => {
+      glassShotBusy = null;
+    });
+  return glassShotBusy;
 }
 
 function createWindow() {
@@ -149,17 +175,18 @@ function createWindow() {
 
 async function showSpotlight() {
   if (!win) createWindow();
+  // Only the very first open after launch can have no cached capture yet.
+  if (!glassShot && glassShotBusy) await glassShotBusy;
   expanded = false;
-  indexer.refresh().catch(() => {});
-  const shot = await capturePrimary();
+  lastShowAt = Date.now();
   const bounds = layout();
   win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
   ignoreBlurUntil = Date.now() + 250;
   win.show();
   win.focus();
   win.webContents.send("spotlight:show", {
-    screenshot: shot?.dataUrl || null,
-    display: shot?.display || null,
+    screenshot: glassShot,
+    display: primaryDisplayInfo(),
     window: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
   });
 }
@@ -169,6 +196,12 @@ function hideSpotlight() {
   win.webContents.send("spotlight:hide");
   setTimeout(() => {
     if (win && win.isVisible()) win.hide();
+    // Spotlight is gone now: refresh the desktop capture and the app index in the
+    // background so the next open is instant and still reflects recent changes.
+    setTimeout(() => {
+      refreshGlassShot();
+      indexer.refresh().catch(() => {});
+    }, 100);
   }, 160);
 }
 
@@ -315,6 +348,7 @@ if (!gotLock) {
     createTray();
     registerIpc();
     indexer.refresh().catch(() => {});
+    refreshGlassShot();
 
     const registered = globalShortcut.register("Control+Space", () => toggleSpotlight());
     if (!registered) {
