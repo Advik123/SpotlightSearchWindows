@@ -5,12 +5,13 @@
   justify-content: center;
   align-items: flex-start;
   padding: 36px;
+  background: transparent;
 }
 
 .shell {
   width: 680px;
   transform-origin: 50% 0%;
-  filter: drop-shadow(0 18px 40px rgba(10, 16, 32, 0.22));
+  background: transparent;
 }
 
 .shell.is-open {
@@ -24,6 +25,7 @@
 .glass {
   position: relative;
   overflow: hidden;
+  isolation: isolate;
   background: rgba(255, 255, 255, 0.28);
   border-radius: 28px;
   border: 1px solid rgba(255, 255, 255, 0.58);
@@ -44,6 +46,13 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+  clip-path: inset(0 round 28px);
+}
+
+.shell.is-collapsed .glass-shot,
+.shell.is-collapsed .glass-tint,
+.shell.is-collapsed .glass-shine {
+  clip-path: inset(0 round 999px);
 }
 
 .glass-shot {
@@ -56,14 +65,12 @@
 .glass-tint {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.58) 46%, rgba(244, 247, 255, 0.66) 100%);
-  backdrop-filter: blur(22px) saturate(1.55);
 }
 
 .glass-shine {
   background:
     radial-gradient(120% 80% at 12% -10%, rgba(255, 255, 255, 0.88), transparent 44%),
     linear-gradient(115deg, rgba(255, 255, 255, 0.42), transparent 36%, rgba(255, 255, 255, 0.12) 62%, transparent 78%);
-  mix-blend-mode: screen;
   opacity: 0.95;
 }
 
@@ -273,12 +280,10 @@
   from {
     opacity: 0;
     transform: translateY(-12px) scale(0.86);
-    filter: blur(10px);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
-    filter: blur(0);
   }
 }
 
@@ -315,7 +320,6 @@
 @media (prefers-reduced-transparency: reduce) {
   .glass-tint {
     background: rgba(248, 248, 252, 0.94);
-    backdrop-filter: none;
   }
   .glass-shot {
     filter: none;
