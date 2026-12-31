@@ -1,5 +1,7 @@
 "use strict";
 
+const { groupDigits } = require("./numfmt.cjs");
+
 const UNITS = {
   mm: { dim: "length", toBase: 0.001, names: ["mm", "millimeter", "millimeters", "millimetre", "millimetres"] },
   cm: { dim: "length", toBase: 0.01, names: ["cm", "centimeter", "centimeters", "centimetre", "centimetres"] },
@@ -33,6 +35,8 @@ const UNITS = {
   min: { dim: "time", toBase: 60, names: ["min", "mins", "minute", "minutes"] },
   h: { dim: "time", toBase: 3600, names: ["h", "hr", "hrs", "hour", "hours"] },
   day: { dim: "time", toBase: 86400, names: ["d", "day", "days"] },
+  week: { dim: "time", toBase: 604800, names: ["week", "weeks"] },
+  year: { dim: "time", toBase: 31557600, names: ["year", "years", "yr", "yrs"] },
 
   b: { dim: "data", toBase: 1, names: ["b", "byte", "bytes"] },
   kb: { dim: "data", toBase: 1024, names: ["kb", "kilobyte", "kilobytes"] },
@@ -73,17 +77,17 @@ function fromCelsius(value, unit) {
 function format(value) {
   if (!Number.isFinite(value)) return null;
   const abs = Math.abs(value);
-  if (abs !== 0 && (abs >= 1e9 || abs < 1e-6)) return value.toExponential(6);
+  if (abs !== 0 && (abs >= 1e21 || abs < 1e-6)) return value.toExponential(6);
   return String(Number(value.toPrecision(8)));
 }
 
 function parseConversion(query) {
-  const q = query.trim();
+  const q = query.trim().replace(/\bsq\s+ft\b/gi, "sqft");
   const match = q.match(
-    /^(-?\d+(?:\.\d+)?)\s*([a-zA-Z°µ/³²]+)\s+(?:to|in|as)\s+([a-zA-Z°µ/³²]+)$/i
+    /^(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)\s*([a-zA-Z°µ/³²0-9]+)\s+(?:to|in|as)\s+([a-zA-Z°µ/³²0-9]+)$/i
   );
   if (!match) return null;
-  const amount = Number(match[1]);
+  const amount = Number(match[1].replace(/,/g, ""));
   const from = normalizeUnit(match[2]);
   const to = normalizeUnit(match[3]);
   if (!from || !to) return null;
@@ -108,7 +112,7 @@ function tryConvert(query) {
   return {
     id: `convert:${query}`,
     kind: "conversion",
-    title: `${formatted} ${unitLabel}`,
+    title: `${groupDigits(formatted)} ${unitLabel}`,
     subtitle: `${parsed.amount} ${UNITS[parsed.from].names[0]} → ${unitLabel}`,
     copyText: `${formatted} ${unitLabel}`,
     score: 1000,

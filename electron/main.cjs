@@ -150,6 +150,7 @@ function createWindow() {
 async function showSpotlight() {
   if (!win) createWindow();
   expanded = false;
+  indexer.refresh().catch(() => {});
   const shot = await capturePrimary();
   const bounds = layout();
   win.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
@@ -313,7 +314,7 @@ if (!gotLock) {
     createWindow();
     createTray();
     registerIpc();
-    indexer.refresh();
+    indexer.refresh().catch(() => {});
 
     const registered = globalShortcut.register("Control+Space", () => toggleSpotlight());
     if (!registered) {

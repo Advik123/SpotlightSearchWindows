@@ -1,10 +1,12 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { shell } = require("electron");
 
-const CODE_DIR = "C:\\Users\\sinha\\OneDrive\\Desktop\\Code\\code";
+const CODE_DIR =
+  process.env.SPOTLIGHT_CODE_DIR || path.join(os.homedir(), "OneDrive", "Desktop", "Code", "code");
 
 function explorerActions() {
   return [
@@ -136,45 +138,52 @@ function sanitizeFolderName(name) {
     .replace(/[. ]+$/g, "");
 }
 
+async function openTarget(target) {
+  const error = await shell.openPath(target);
+  if (error) return { ok: false, error: `Could not open ${target}` };
+  return { ok: true };
+}
+
 async function runAction(item, extra = {}) {
-  switch (item.action) {
-    case "open-explorer":
-      await shell.openPath("C:\\");
-      return { ok: true };
-    case "open-path":
-      await shell.openPath(item.target);
-      return { ok: true };
-    case "open-known": {
-      const home = process.env.USERPROFILE;
-      const map = {
-        desktop: path.join(home, "OneDrive", "Desktop"),
-        downloads: path.join(home, "Downloads"),
-        documents: path.join(home, "OneDrive", "Documents"),
-      };
-      const fallback = {
-        desktop: path.join(home, "Desktop"),
-        downloads: path.join(home, "Downloads"),
-        documents: path.join(home, "Documents"),
-      };
-      const target = fs.existsSync(map[item.target]) ? map[item.target] : fallback[item.target];
-      await shell.openPath(target);
-      return { ok: true };
+  try {
+    switch (item.action) {
+      case "open-explorer":
+        return await openTarget("C:\\");
+      case "open-path":
+        return await openTarget(item.target);
+      case "open-known": {
+        const home = process.env.USERPROFILE || os.homedir();
+        const map = {
+          desktop: path.join(home, "OneDrive", "Desktop"),
+          downloads: path.join(home, "Downloads"),
+          documents: path.join(home, "OneDrive", "Documents"),
+        };
+        const fallback = {
+          desktop: path.join(home, "Desktop"),
+          downloads: path.join(home, "Downloads"),
+          documents: path.join(home, "Documents"),
+        };
+        const target = fs.existsSync(map[item.target]) ? map[item.target] : fallback[item.target];
+        return await openTarget(target);
+      }
+      case "open-uri":
+        await shell.openExternal(item.target);
+        return { ok: true };
+      case "new-folder-code": {
+        const folder = sanitizeFolderName(extra.input);
+        if (!folder) return { ok: false, error: "Enter a folder name" };
+        if (!fs.existsSync(CODE_DIR)) fs.mkdirSync(CODE_DIR, { recursive: true });
+        const dest = path.join(CODE_DIR, folder);
+        if (fs.existsSync(dest)) return { ok: false, error: "That folder already exists" };
+        fs.mkdirSync(dest);
+        await shell.openPath(CODE_DIR);
+        return { ok: true, path: dest };
+      }
+      default:
+        return { ok: false, error: "Unknown action" };
     }
-    case "open-uri":
-      await shell.openExternal(item.target);
-      return { ok: true };
-    case "new-folder-code": {
-      const folder = sanitizeFolderName(extra.input);
-      if (!folder) return { ok: false, error: "Enter a folder name" };
-      if (!fs.existsSync(CODE_DIR)) fs.mkdirSync(CODE_DIR, { recursive: true });
-      const dest = path.join(CODE_DIR, folder);
-      if (fs.existsSync(dest)) return { ok: false, error: "That folder already exists" };
-      fs.mkdirSync(dest);
-      await shell.openPath(CODE_DIR);
-      return { ok: true, path: dest };
-    }
-    default:
-      return { ok: false, error: "Unknown action" };
+  } catch (error) {
+    return { ok: false, error: error?.message || "Action failed" };
   }
 }
 
@@ -184,4 +193,5 @@ module.exports = {
   matchingActions,
   explorerActions,
   runAction,
+  sanitizeFolderName,
 };

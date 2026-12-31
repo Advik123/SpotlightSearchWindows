@@ -46,7 +46,7 @@ export default function App() {
   const queryRef = useRef("");
   const resultsRef = useRef([]);
 
-  const expanded = visible && (query.length > 0 || Boolean(pendingAction) || Boolean(actionHost));
+  const expanded = visible && (query.length > 0 || Boolean(pendingAction) || Boolean(actionHost) || results.length > 0);
   const visibleResults = useMemo(() => {
     if (!aiSuggestions.length) return results;
     const seen = new Set(results.map((item) => item.title.toLowerCase()));
@@ -225,7 +225,9 @@ export default function App() {
       }
       return;
     }
-    if (event.key === "ArrowRight" && selectedItem?.actions?.length && !actionHost) {
+    const caretAtEnd =
+      event.currentTarget.selectionStart === query.length && event.currentTarget.selectionEnd === query.length;
+    if (event.key === "ArrowRight" && caretAtEnd && selectedItem?.actions?.length && !actionHost) {
       event.preventDefault();
       setActionHost(selectedItem);
       setResults(selectedItem.actions);

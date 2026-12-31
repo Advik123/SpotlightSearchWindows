@@ -88,9 +88,10 @@ function rank(query, items, recents, kindBoost = 0) {
   const recentBoost = new Map(recents.map((id, i) => [id, 18 - i]));
   return items
     .map((item) => {
-      const subtitleScore = /^application$/i.test(String(item.subtitle || ""))
-        ? 0
-        : scoreText(query, item.subtitle) * 0.45;
+      const subtitleScore =
+        item.kind === "file" || item.kind === "folder" || /^application$/i.test(String(item.subtitle || ""))
+          ? 0
+          : scoreText(query, item.subtitle) * 0.45;
       const base = Math.max(scoreText(query, item.title), subtitleScore);
       if (!base) return null;
       return {
@@ -115,7 +116,7 @@ function suggestions(indexer, recents) {
       actions: item.kind === "app" ? actionsForApp(item) : undefined,
     }));
 
-  const featuredNames = ["file explorer", "settings", "calculator", "notepad", "microsoft edge", "chrome"];
+  const featuredNames = ["file explorer", "settings", "calculator", "notepad", "microsoft edge", "google chrome"];
   const featured = featuredNames
     .map((name) => indexer.apps.find((app) => app.title.toLowerCase() === name))
     .filter(Boolean)
@@ -135,7 +136,7 @@ function suggestions(indexer, recents) {
 }
 
 function ghostFor(query, results) {
-  if (!query || !results.length) return "";
+  if (!query || query.length < 2 || !results.length) return "";
   const top = results.find((item) => item.kind !== "calc" && item.kind !== "conversion") || results[0];
   return completionSuffix(query, top.title);
 }
@@ -191,7 +192,7 @@ function search(query, indexer, recents, category = "all") {
       ? merged
       : merged.filter((item) => {
           if (category === "apps") return item.kind === "app";
-          if (category === "folders") return item.kind === "folder" || item.kind === "file";
+          if (category === "folders") return item.kind === "folder";
           if (category === "actions") return item.kind === "action";
           if (category === "calc") return item.kind === "calc" || item.kind === "conversion";
           return true;

@@ -206,7 +206,6 @@ function userRoots() {
     path.join(home, "Documents"),
     path.join(home, "Downloads"),
     path.join(home, "OneDrive", "Desktop", "Code"),
-    "C:\\Users\\sinha\\OneDrive\\Desktop\\Code",
   ];
   return [...new Set(candidates.filter(exists))];
 }
